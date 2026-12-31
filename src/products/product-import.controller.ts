@@ -32,6 +32,11 @@ export class ProductImportController {
 
   constructor(private readonly service: ProductImportService) {}
 
+  @Post('details')
+  details(@Body() body: unknown) {
+    return this.service.details(body);
+  }
+
   @Post()
   @UseInterceptors(
     FileInterceptor('file', {

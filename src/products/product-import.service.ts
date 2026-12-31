@@ -1,3 +1,4 @@
+import { backfill } from './product-backfill';
 import {
   ConflictException,
   GatewayTimeoutException,
@@ -42,6 +43,10 @@ export class ProductImportService {
     private readonly currency: ProductImportCurrencyService,
   ) {}
 
+  details(body: unknown) {
+    return backfill(this.prisma, body);
+  }
+
   async import(
     payload: unknown,
     onProgress?: (progress: ProductImportProgress) => void,
@@ -70,7 +75,11 @@ export class ProductImportService {
 
     if (errors.length) return { ...report, imported: 0 };
     if (dryRun) {
-      const preview = await previewProductImport(this.prisma, products);
+      const preview = await previewProductImport(
+        this.prisma,
+        products,
+        format === 'horoshop',
+      );
       return { ...report, imported: 0, preview };
     }
 
@@ -109,12 +118,14 @@ export class ProductImportService {
                 tx,
                 group.filter(({ data }) => data.sku != null),
                 categories,
+                format === 'horoshop',
                 'sku',
               )),
               ...(await this.upsertProducts(
                 tx,
                 group.filter(({ data }) => data.sku == null),
                 categories,
+                format === 'horoshop',
                 'id',
               )),
             ]);
@@ -165,12 +176,14 @@ export class ProductImportService {
     tx: Prisma.TransactionClient,
     group: ImportProduct[],
     categories: Map<string, string>,
+    fillOnly: boolean,
     identity: 'sku' | 'id',
   ) {
     if (!group.length) return new Map<string, string>();
     const conflictColumn = Prisma.raw(identity);
     const values = group.map(({ data, category }) => ({
       ...data,
+      _fillOnly: fillOnly || undefined,
       categoryId: categories.get(category),
     }));
     const suppliedFields = JSON.stringify(
@@ -198,7 +211,7 @@ export class ProductImportService {
       ORDER BY input.ordinal
       ON CONFLICT (${conflictColumn}) DO UPDATE SET ${Prisma.join(update)},
         "updatedAt" = CURRENT_TIMESTAMP,
-        translations = ${importTranslationUpdate}
+        translations = ${importTranslationUpdate(fillOnly)}
       RETURNING id, sku
     `;
     return new Map(

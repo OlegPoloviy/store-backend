@@ -1,3 +1,4 @@
+import { catalogDetailColumns } from './product-catalog-fields';
 import { Prisma } from 'generated/prisma';
 import type { ImportProduct } from './product-import.parser';
 import {
@@ -40,9 +41,14 @@ function asDisplayChange(change: PreviewRow['changes'][number]): Change {
 export async function previewProductImport(
   db: Pick<Prisma.TransactionClient, '$queryRaw' | 'productImage'>,
   products: ImportProduct[],
+  fillOnly = false,
 ) {
   const input = JSON.stringify(
-    products.map(({ data, category }) => ({ ...data, category })),
+    products.map(({ data, category }) => ({
+      ...data,
+      category,
+      _fillOnly: fillOnly || undefined,
+    })),
   );
   // Materialize the insert defaults before applying the same update rules as the upsert.
   const candidates = productImportColumns.map(
@@ -66,7 +72,7 @@ export async function previewProductImport(
     {
       field: 'translations',
       before: Prisma.sql`"Product".translations`,
-      after: importTranslationUpdate,
+      after: importTranslationUpdate(fillOnly),
     },
   ].map(({ field, before, after }, order) => {
     // Return monetary values as decimal strings for display.
@@ -108,7 +114,31 @@ export async function previewProductImport(
     imagesByProduct.set(image.productId, group);
   }
 
+  const details = products.flatMap(({ data, row }, i) => {
+    if (!fillOnly) return [];
+    const saved = rows[i];
+    const fields = Object.fromEntries(
+      [...catalogDetailColumns, 'color']
+        .filter(
+          (key) =>
+            data[key] != null &&
+            (!saved.productId || saved.changes.some((c) => c.field === key)),
+        )
+        .map((k) => [k, data[k]]),
+    );
+    return [
+      {
+        row,
+        sku: data.sku,
+        title: data.title,
+        locale: data.locale,
+        fields,
+        seo: proposedSeo(data.translations, saved),
+      },
+    ];
+  });
   const preview = {
+    ...(fillOnly ? { details } : {}),
     newCount: 0,
     updatedCount: 0,
     unchangedCount: 0,
@@ -163,4 +193,25 @@ export async function previewProductImport(
     }
   }
   return preview;
+}
+
+function proposedSeo(
+  translations: ImportProduct['data']['translations'],
+  saved: PreviewRow,
+) {
+  const change = saved.changes.find((item) => item.field === 'translations');
+  if (saved.productId && !change) return {};
+  const result: Record<string, Record<string, string>> = {};
+  for (const [lang, values] of Object.entries(translations ?? {})) {
+    for (const key of [
+      'metaTitle',
+      'metaDescription',
+      'metaKeywords',
+      'shortDescription',
+    ]) {
+      if (values[key] && !change?.before?.[lang]?.[key])
+        (result[lang] ??= {})[key] = values[key];
+    }
+  }
+  return result;
 }

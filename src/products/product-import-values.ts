@@ -79,6 +79,29 @@ export function getImportUpdateValue(
       ELSE ${existing}
     END`;
   }
+  if (
+    (catalogDetailColumns as readonly string[]).includes(field) ||
+    field === 'color'
+  ) {
+    const present = [
+      'features',
+      'craftsmanshipDetails',
+      'secondaryMaterials',
+    ].includes(field)
+      ? Prisma.sql`cardinality(${existing})>0`
+      : Prisma.sql`NULLIF(trim(${existing}::text),'') IS NOT NULL`;
+    const conflict = ['width', 'depth', 'height', 'unitOfMeasure'].includes(
+      field,
+    )
+      ? Prisma.sql`OR ("Product"."unitOfMeasure" IS NOT NULL AND "Product"."unitOfMeasure" IS DISTINCT FROM EXCLUDED."unitOfMeasure")
+      OR ("Product"."unitOfMeasure" IS NULL AND COALESCE("Product".width,"Product".height,"Product".depth) IS NOT NULL)`
+      : ['weight', 'weightUnit'].includes(field)
+        ? Prisma.sql`OR ("Product"."weightUnit" IS NOT NULL AND "Product"."weightUnit" IS DISTINCT FROM EXCLUDED."weightUnit") OR "Product".weight IS NOT NULL`
+        : Prisma.empty;
+    return Prisma.sql`CASE WHEN NOT (${supplied} ? ${field}) THEN ${existing}
+      WHEN (${supplied} ? '_fillOnly') AND (${present} ${conflict}) THEN ${existing}
+      ELSE ${incoming} END`;
+  }
   const productionDefault =
     field in DEFAULT_PRODUCTION_TIME
       ? Prisma.sql`WHEN (${supplied} ? 'isMadeToOrder') AND EXCLUDED."isMadeToOrder"
@@ -91,13 +114,23 @@ export function getImportUpdateValue(
   END`;
 }
 
-export const importTranslationUpdate = Prisma.sql`CASE
+export function importTranslationUpdate(fillOnly: boolean) {
+  const keep = fillOnly
+    ? Prisma.sql` || jsonb_strip_nulls(jsonb_build_object(
+  'metaTitle',NULLIF("Product".translations -> locale ->> 'metaTitle',''),
+  'metaDescription',NULLIF("Product".translations -> locale ->> 'metaDescription',''),
+  'metaKeywords',NULLIF("Product".translations -> locale ->> 'metaKeywords',''),
+  'shortDescription',NULLIF("Product".translations -> locale ->> 'shortDescription','')
+ ))`
+    : Prisma.empty;
+  return Prisma.sql`CASE
   WHEN EXCLUDED.translations IS NULL THEN "Product".translations
   ELSE COALESCE("Product".translations, '{}'::jsonb) || COALESCE((
-    SELECT jsonb_object_agg(locale, COALESCE("Product".translations -> locale, '{}'::jsonb) || translation)
+    SELECT jsonb_object_agg(locale, COALESCE("Product".translations -> locale, '{}'::jsonb) || translation ${keep})
     FROM jsonb_each(EXCLUDED.translations) AS t(locale, translation)
   ), '{}'::jsonb)
 END`;
+}
 
 export function findImportImages(
   db: Pick<Prisma.TransactionClient, 'productImage'>,

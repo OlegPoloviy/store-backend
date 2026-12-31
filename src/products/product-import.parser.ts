@@ -1,3 +1,4 @@
+import { extractDetails } from './product-details';
 import { BadRequestException } from '@nestjs/common';
 import {
   Prisma,
@@ -18,7 +19,14 @@ export const MAX_PRODUCTS = 500;
 
 export type ImportFormat = 'catalog' | 'horoshop' | 'google-shopping';
 type Row = Record<string, unknown>;
-type Translation = { title?: string; description?: string };
+type Translation = {
+  title?: string;
+  description?: string;
+  metaTitle?: string;
+  metaDescription?: string;
+  metaKeywords?: string;
+  shortDescription?: string;
+};
 
 export type ImportProduct = {
   row: number;
@@ -145,6 +153,11 @@ function catalogTranslations(value: unknown) {
       return [
         locale(tag),
         {
+          ...Object.fromEntries(
+            ['metaTitle', 'metaDescription', 'metaKeywords', 'shortDescription']
+              .filter((key) => !missing(copy[key]))
+              .map((key) => [key, scalar(copy[key], key, 100000)]),
+          ),
           title: optionalText(copy.title, 'translation title', 500),
           description: missing(copy.description)
             ? undefined
@@ -314,18 +327,30 @@ function productionTime(
   };
 }
 
-function horoshopTranslations(row: Row) {
+export function horoshopTranslations(row: Row) {
   const translations: Record<string, Translation> = {};
   for (const [column, value] of Object.entries(row)) {
     if (missing(value)) continue;
     const match =
-      /^(Название|Назва|Название модификации|Назва модифікації|Описание товара|Опис товару)\(([a-z0-9-]+)\)$/i.exec(
+      /^(Название|Назва|Название модификации|Назва модифікації|Описание товара|Опис товару|HTML title|META description|META keywords|Короткое описание|Короткий опис)\(([a-z0-9-]+)\)$/i.exec(
         column,
       );
     if (!match) continue;
     const language = locale(match[2]);
     const translation = (translations[language] ??= {});
-    if (/^(название модификации|назва модифікації)$/i.test(match[1])) {
+    const extra = new Map<string, keyof Translation>([
+      ['html title', 'metaTitle'],
+      ['meta description', 'metaDescription'],
+      ['meta keywords', 'metaKeywords'],
+      ['короткое описание', 'shortDescription'],
+      ['короткий опис', 'shortDescription'],
+    ]).get(match[1].toLowerCase());
+    if (extra)
+      translation[extra] = sanitizeHtml(scalar(value, extra, 100000), {
+        allowedTags: [],
+        allowedAttributes: {},
+      }).trim();
+    else if (/^(название модификации|назва модифікації)$/i.test(match[1])) {
       translation.title = scalar(value, 'title', 500);
     } else if (/^(название|назва)$/i.test(match[1])) {
       translation.title ??= scalar(value, 'title', 500);
@@ -338,6 +363,26 @@ function horoshopTranslations(row: Row) {
 
 function fromHoroshop(row: Row, language: string) {
   const translations = horoshopTranslations(row);
+  if (language === 'auto')
+    language =
+      ['uk', 'en', 'ru', ...Object.keys(translations)].find(
+        (lang) => translations[lang]?.title && translations[lang]?.description,
+      ) ?? 'uk';
+  const base = language.split('-')[0];
+  const selected = translations[language]?.title
+    ? language
+    : translations[base]?.title
+      ? base
+      : language;
+  if (!translations[selected]?.title)
+    throw new Error(
+      'Missing title for ' +
+        language +
+        '. Available languages: ' +
+        Object.keys(translations)
+          .filter((k) => translations[k].title)
+          .join(', '),
+    );
   const stock = optionalText(
     row['Наличие'] ?? row['Наявність'],
     'availability',
@@ -364,8 +409,9 @@ function fromHoroshop(row: Row, language: string) {
   return {
     ...row,
     sku: row['Артикул'],
-    title: translations[language]?.title,
-    description: translations[language]?.description,
+    language: selected,
+    title: translations[selected]?.title,
+    description: translations[selected]?.description,
     category: row['Раздел'] ?? row['Розділ'],
     price: row['Цена'] ?? row['Ціна'],
     currency: row['Валюта'],
@@ -657,7 +703,12 @@ export function parseProductImport(
         payload.products.every((row) => record(row) && isCatalogExport(row))
       )
     ) {
-      language = locale(payload.locale);
+      language =
+        payload.locale === 'auto'
+          ? format === 'horoshop'
+            ? 'auto'
+            : 'en-GB'
+          : locale(payload.locale);
     }
   } catch {
     throw new BadRequestException(
@@ -691,10 +742,20 @@ export function parseProductImport(
         row,
         source,
         format,
-        language,
+        format === 'horoshop' ? String((row as Row).language) : language,
         index,
         rowWarnings,
       );
+      if (format === 'horoshop') {
+        const details = extractDetails(
+          product.data.title,
+          product.data.description,
+          source,
+          product.data.locale,
+        );
+        if (product.data.color) delete details.color;
+        Object.assign(product.data, details);
+      }
       sku = product.data.sku;
       const key = sku ? 'sku:' + sku : 'id:' + product.data.id;
       const first = seen.get(key);

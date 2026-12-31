@@ -133,6 +133,7 @@ export async function previewProductImport(
         title: data.title,
         locale: data.locale,
         fields,
+        sizeOptions: products[i].sizeOptions,
         seo: proposedSeo(data.translations, saved),
       },
     ];

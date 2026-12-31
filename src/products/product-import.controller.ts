@@ -40,7 +40,7 @@ export class ProductImportController {
   @Post()
   @UseInterceptors(
     FileInterceptor('file', {
-      limits: { fileSize: MAX_IMPORT_BYTES, fields: 0 },
+      limits: { fileSize: MAX_IMPORT_BYTES, fields: 1, fieldSize: 65536 },
     }),
   )
   async importProducts(
@@ -52,7 +52,20 @@ export class ProductImportController {
     if (request.is('multipart/form-data')) {
       if (!file)
         throw new BadRequestException('Upload a file in the file field');
+      const raw = (body as { sizeChoices?: unknown })?.sizeChoices;
       body = await readProductImportFile(file, request.query);
+      if (raw !== undefined) {
+        if (typeof raw !== 'string')
+          throw new BadRequestException('Invalid size choices');
+        try {
+          body = {
+            ...(body as object),
+            sizeChoices: JSON.parse(raw) as unknown,
+          };
+        } catch {
+          throw new BadRequestException('Invalid size choices');
+        }
+      }
     } else if (!request.is('application/json')) {
       throw new UnsupportedMediaTypeException(
         'Send application/json or multipart/form-data',

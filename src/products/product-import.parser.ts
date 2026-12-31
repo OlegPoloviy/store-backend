@@ -1,3 +1,4 @@
+import { resolveDimensions, type SizeOption } from './product-dimensions';
 import { extractDetails } from './product-details';
 import { BadRequestException } from '@nestjs/common';
 import {
@@ -29,6 +30,7 @@ type Translation = {
 };
 
 export type ImportProduct = {
+  sizeOptions?: SizeOption[];
   row: number;
   data: Omit<
     Prisma.ProductUncheckedCreateInput,
@@ -753,6 +755,21 @@ export function parseProductImport(
           source,
           product.data.locale,
         );
+        const sizes = resolveDimensions(
+          details,
+          source,
+          product.data.title,
+          product.data.description,
+        );
+        if (sizes) {
+          product.sizeOptions = sizes;
+          rowWarnings.push({
+            row: index,
+            sku: product.data.sku,
+            message:
+              'Conflicting dimensions. Select a size or skip measurements.',
+          });
+        }
         if (product.data.color) delete details.color;
         Object.assign(product.data, details);
       }

@@ -1,3 +1,4 @@
+import { selectedDimensions } from './product-dimensions';
 import { backfill } from './product-backfill';
 import {
   ConflictException,
@@ -63,6 +64,24 @@ export class ProductImportService {
     for (const product of products) {
       const prices = conversion?.pricesByRow.get(product.row);
       if (prices) product.data.convertedPrices = prices;
+    }
+    // Apply after currency verification so a reviewed size does not change the quote fingerprint.
+    const choices = (payload as { sizeChoices?: Record<string, unknown> })
+      .sizeChoices;
+    for (const product of products) {
+      if (!product.sizeOptions || dryRun) continue;
+      try {
+        Object.assign(
+          product.data,
+          selectedDimensions(product.sizeOptions, choices?.[product.row]),
+        );
+      } catch {
+        errors.push({
+          row: product.row,
+          sku: product.data.sku,
+          message: 'Select a listed size or explicitly skip the measurements.',
+        });
+      }
     }
     const report = {
       total,

@@ -94,6 +94,9 @@ export function getImportUpdateValue(
       field,
     )
       ? Prisma.sql`OR ("Product"."unitOfMeasure" IS NOT NULL AND "Product"."unitOfMeasure" IS DISTINCT FROM EXCLUDED."unitOfMeasure")
+      OR ("Product".width IS NOT NULL AND EXCLUDED.width IS NOT NULL AND "Product".width <> EXCLUDED.width)
+      OR ("Product".depth IS NOT NULL AND EXCLUDED.depth IS NOT NULL AND "Product".depth <> EXCLUDED.depth)
+      OR ("Product".height IS NOT NULL AND EXCLUDED.height IS NOT NULL AND "Product".height <> EXCLUDED.height)
       OR ("Product"."unitOfMeasure" IS NULL AND COALESCE("Product".width,"Product".height,"Product".depth) IS NOT NULL)`
       : ['weight', 'weightUnit'].includes(field)
         ? Prisma.sql`OR ("Product"."weightUnit" IS NOT NULL AND "Product"."weightUnit" IS DISTINCT FROM EXCLUDED."weightUnit") OR "Product".weight IS NOT NULL`

@@ -321,6 +321,31 @@ describe('POST /products/import', () => {
     },
   );
 
+  it('requires a reviewed dimension choice for multipart imports', async () => {
+    const csv = [
+      'Артикул,Назва(UA),Опис товару(UA),Ціна,Валюта,Розділ,Фото,HTML title(RU)',
+      'KR-005,Раковина 43*31*12 см,Камінь,11800,UAH,Раковини,https://example.com/sink.jpg,60×30×15 см',
+    ].join('\n');
+    const upload = (dryRun: boolean) =>
+      request(app.getHttpServer())
+        .post('/products/import?locale=auto&dryRun=' + String(dryRun))
+        .set('Authorization', 'ADMIN')
+        .attach('file', Buffer.from(csv), 'horoshop.csv');
+    const response = await upload(true).expect(200);
+    expect(
+      response.body.preview.details[0].sizeOptions.map((o) => o.key),
+    ).toEqual(['43x31x12', '60x30x15']);
+    await upload(false).expect(422);
+    await upload(false)
+      .field('sizeChoices', JSON.stringify({ 1: '99x99x99' }))
+      .expect(422);
+    transaction.mockResolvedValueOnce(undefined);
+    await upload(false)
+      .field('sizeChoices', JSON.stringify({ 1: '60x30x15' }))
+      .expect(200);
+    transaction.mockClear();
+  });
+
   it('detects Horoshop by the headers even when the first product is missing a SKU', async () => {
     const csv = [
       'Артикул,Назва(UA),Опис товару(UA),Ціна,Валюта,Розділ,Фото',

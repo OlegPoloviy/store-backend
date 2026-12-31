@@ -127,7 +127,7 @@ export function extractDetails(
     if (!values.has(key)) values.set(key, new Set());
     values.get(key).add(text);
   };
-  const dimensions = new Set<string>();
+
   const columns = new Map<string, string>();
   for (const [name, value] of Object.entries(row)) {
     if (typeof value !== 'string' && typeof value !== 'number') continue;
@@ -151,8 +151,6 @@ export function extractDetails(
     const field = aliases.get(label);
     if (field) add(field, pair[2]);
     if (label && /^(колір|цвет|color)$/.test(label)) add('color', pair[2]);
-    if (label && /^(розміри|размеры|габарити|габариты|dimensions)$/.test(label))
-      dimensions.add(pair[2]);
     if (
       (raw.startsWith('• ') || pair) &&
       !field &&
@@ -209,32 +207,7 @@ export function extractDetails(
   const body = [title, ...lines].join(' ');
   const sink =
     !/тумб|стільниц|vanity|cabinet/iu.test(title) &&
-    /раковин|умивальник|умывальник|washbasin|\bsink\b/iu.test(title);
-  if (sink && !dimensions.size) {
-    const size = title.match(
-      /(?:^|\s)(\d{1,3}(?:[.,]\d+)?(?:\s*[хx×*]\s*\d{1,3}(?:[.,]\d+)?){1,2}\s*(?:см|cm))/iu,
-    );
-    if (size) dimensions.add(size[1]);
-  }
-  if (
-    sink &&
-    dimensions.size === 1 &&
-    !values.has('width') &&
-    !values.has('depth')
-  ) {
-    const size = [...dimensions][0].match(
-      /^(\d{1,3}(?:[.,]\d{1,2})?)\s*[хx×*]\s*(\d{1,3}(?:[.,]\d{1,2})?)(?:\s*[хx×*]\s*(\d{1,3}(?:[.,]\d{1,2})?))?\s*(?:см|cm)$/iu,
-    );
-    if (size) {
-      const [w, d, h] = size.slice(1).map((n) => Number(n?.replace(',', '.')));
-      if (w > 0 && d > 0 && !out.width && !out.depth) {
-        out.width = w;
-        out.depth = d;
-        out.unitOfMeasure = 'cm';
-        if (h > 0 && !values.has('height')) out.height = h;
-      }
-    }
-  }
+    /раковин|умивальник|умывальник|washbasin|\bbasin\b|\bsink\b/iu.test(title);
   if (!out.primaryMaterial && !values.has('primaryMaterial')) {
     const material = title.match(
       /(?:натурального |дикого |річкового |речного |природного ){0,3}кам[еі]н[юяь]|масиву? (?:натурального |темного )?(?:дерева|деревини|дуба|ясена|горіха)|массива дерева|solid (?:oak|wood|walnut)|river stone/iu,

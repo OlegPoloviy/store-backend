@@ -1,3 +1,4 @@
+import { resolveDimensions, selectedDimensions } from './product-dimensions';
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import type { Prisma } from 'generated/prisma';
 import type { PrismaService } from '../prisma/prisma.service';
@@ -42,11 +43,16 @@ export function missingDetails(
   product: Record<string, unknown>,
   source: Record<string, unknown>,
   suggestions: unknown,
+  choice?: unknown,
+  apply = false,
 ) {
   const title = String(product.title);
   const html = String(product.description ?? '');
   const locale = String(product.locale || 'en');
   const fields = extractDetails(title, html, source, locale);
+  const sizeOptions = resolveDimensions(fields, source, title, html);
+  if (sizeOptions && (apply || choice !== undefined))
+    Object.assign(fields, selectedDimensions(sizeOptions, choice));
   const evidence = [title, ...detailLines(html)].join(' ').replace(/\s+/g, ' ');
   for (const [key, value] of Object.entries(object(suggestions))) {
     if (!quotes.includes(key) || !empty(fields[key])) continue;
@@ -74,9 +80,15 @@ export function missingDetails(
   if (typeof color === 'string' && color.trim()) fields.color = color.trim();
   const dimensions = ['width', 'depth', 'height'];
   if (
-    product.unitOfMeasure
+    dimensions.some(
+      (k) =>
+        !empty(product[k]) &&
+        fields[k] != null &&
+        Number(product[k]) !== fields[k],
+    ) ||
+    (product.unitOfMeasure
       ? product.unitOfMeasure !== fields.unitOfMeasure
-      : dimensions.some((k) => !empty(product[k]))
+      : dimensions.some((k) => !empty(product[k])))
   ) {
     for (const key of [...dimensions, 'unitOfMeasure']) delete fields[key];
   }
@@ -99,7 +111,7 @@ export function missingDetails(
         (seo[lang] ??= {})[key] = translation[key];
     }
   }
-  return { fields, seo };
+  return { fields, seo, sizeOptions };
 }
 
 export async function backfill(db: PrismaService, body: unknown) {
@@ -130,10 +142,12 @@ export async function backfill(db: PrismaService, body: unknown) {
     throw new ConflictException('Refresh products before continuing');
   const changes = products.map((product) => {
     const request = requests[ids.indexOf(product.id)];
-    const { fields, seo } = missingDetails(
+    const { fields, seo, sizeOptions } = missingDetails(
       product,
       object(product.importSources[0]?.data),
       request.suggestions,
+      request.sizeChoice,
+      apply,
     );
     const translations = { ...object(product.translations) };
     for (const [lang, values] of Object.entries(seo))
@@ -144,6 +158,7 @@ export async function backfill(db: PrismaService, body: unknown) {
       sku: product.sku,
       updatedAt: product.updatedAt.toISOString(),
       fields,
+      sizeOptions,
       seo,
     };
     if (apply && request.updatedAt !== preview.updatedAt)

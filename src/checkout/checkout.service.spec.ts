@@ -100,6 +100,42 @@ describe('CheckoutService callback', () => {
     expect(db.$transaction).not.toHaveBeenCalled();
   });
 
+  it('quotes mixed source prices in the selected market without a payment merchant', async () => {
+    const db: any = {
+      cart: {
+        findFirst: jest.fn().mockResolvedValue({
+          items: [
+            {
+              quantity: 2,
+              product: { price: new Prisma.Decimal('108.14'), currency: 'UAH' },
+            },
+            {
+              quantity: 1,
+              product: { price: new Prisma.Decimal('10'), currency: 'USD' },
+            },
+          ],
+        }),
+      },
+    };
+    const service = new CheckoutService(
+      db,
+      { get: () => undefined } as unknown as ConfigService,
+      gateway,
+    );
+    const customer = { userId: 'user', anonymousId: null };
+    await expect(service.quote(customer, 'PL', 'pl')).resolves.toMatchObject({
+      totalMinor: 6195,
+      shippingMinor: 0,
+      currency: 'PLN',
+      paymentAvailable: false,
+    });
+    await expect(service.quote(customer, 'IT', 'it')).resolves.toMatchObject({
+      totalMinor: 1394,
+      currency: 'EUR',
+    });
+    await expect(service.quote(customer, 'PL', 'zz')).rejects.toThrow();
+  });
+
   it('quotes current catalog prices plus configured country shipping', async () => {
     const db: any = {
       cart: {

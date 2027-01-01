@@ -10,6 +10,10 @@ import {
 } from 'class-validator';
 
 export class CreateCheckoutDto {
+  @IsOptional()
+  @IsIn(['pl', 'it', 'de', 'fr', 'en'])
+  market?: string;
+
   @IsEmail()
   @MaxLength(254)
   customerEmail: string;

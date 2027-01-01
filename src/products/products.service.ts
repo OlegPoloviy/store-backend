@@ -1,3 +1,4 @@
+import { marketPrices } from '../checkout/market';
 import {
   Injectable,
   InternalServerErrorException,
@@ -65,6 +66,7 @@ export class ProductsService {
         const { favorites, ...rest } = product;
         return {
           ...rest,
+          marketPrices: marketPrices(product),
           isFavorite,
         };
       });
@@ -96,7 +98,7 @@ export class ProductsService {
           product.favorites && product.favorites.length > 0
         );
         const { favorites, ...rest } = product;
-        return { ...rest, isFavorite };
+        return { ...rest, marketPrices: marketPrices(product), isFavorite };
       });
     } catch (error) {
       throw new InternalServerErrorException(
@@ -287,7 +289,7 @@ export class ProductsService {
       return products.map((product) => {
         const isFavorite = product.favorites && product.favorites.length > 0;
         const { favorites, ...rest } = product;
-        return { ...rest, isFavorite };
+        return { ...rest, marketPrices: marketPrices(product), isFavorite };
       });
     } catch (error) {
       console.error(error);
@@ -315,6 +317,7 @@ export class ProductsService {
 
       return {
         ...rest,
+        marketPrices: marketPrices(product),
         isFavorite,
         estimatedDispatch: getEstimatedDispatch(product),
       };

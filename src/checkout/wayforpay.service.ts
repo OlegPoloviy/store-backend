@@ -58,7 +58,7 @@ export class WayForPayService {
       orderReference: attempt.reference,
       orderDate: Math.floor(attempt.createdAt.getTime() / 1000),
       amount: fromMinor(order.totalMinor),
-      currency: 'UAH',
+      currency: order.currency ?? 'UAH',
       productName,
       productCount,
       productPrice,
@@ -70,7 +70,13 @@ export class WayForPayService {
       clientCity: order.shippingCity,
       serviceUrl: this.httpsUrl('WAYFORPAY_SERVICE_URL'),
       returnUrl: this.httpsUrl('WAYFORPAY_RETURN_URL'),
-      language: 'EN',
+      language:
+        order.currency === 'PLN'
+          ? 'PL'
+          : order.currency === 'EUR' &&
+              ['IT', 'FR', 'DE'].includes(order.shippingCountry)
+            ? order.shippingCountry
+            : 'EN',
     };
     const merchantSignature = this.sign([
       fields.merchantAccount,
@@ -90,10 +96,14 @@ export class WayForPayService {
     };
   }
 
-  verify(callback: WayForPayCallback, amountMinor: number): void {
+  verify(
+    callback: WayForPayCallback,
+    amountMinor: number,
+    expectedCurrency = 'UAH',
+  ): void {
     if (
       callback.merchantAccount !== this.value('WAYFORPAY_MERCHANT_ACCOUNT') ||
-      callback.currency !== 'UAH'
+      callback.currency !== expectedCurrency
     ) {
       throw new BadRequestException('Invalid payment merchant or currency');
     }

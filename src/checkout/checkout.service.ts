@@ -10,6 +10,7 @@ import { createHash, randomUUID } from 'crypto';
 import { PaymentAttempt, Prisma } from 'generated/prisma';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { CreateCheckoutDto } from './checkout.dto';
+import { marketCurrency, marketPrice } from './market';
 import { toMinor } from './money';
 import { WayForPayCallback, WayForPayService } from './wayforpay.service';
 
@@ -83,11 +84,14 @@ export class CheckoutService {
   private calculate(
     cart: Awaited<ReturnType<CheckoutService['activeCart']>>,
     country: string,
+    market?: string,
   ) {
-    const currency = cart.items[0].product.currency;
+    const target = market === undefined ? undefined : marketCurrency(market);
+    const currency = target ?? cart.items[0].product.currency;
     if (
-      !['UAH', 'USD', 'EUR'].includes(currency) ||
-      (!this.isMockMode() && currency !== 'UAH')
+      !target &&
+      (!['UAH', 'USD', 'EUR'].includes(currency) ||
+        (!this.isMockMode() && currency !== 'UAH'))
     ) {
       throw new BadRequestException('Checkout currency is not supported');
     }
@@ -101,7 +105,7 @@ export class CheckoutService {
           'A product in the cart is no longer available',
         );
       }
-      if (item.product.currency !== currency) {
+      if (!target && item.product.currency !== currency) {
         throw new BadRequestException('Cart items must use the same currency');
       }
       if (
@@ -111,7 +115,9 @@ export class CheckoutService {
       ) {
         throw new BadRequestException('Invalid product quantity');
       }
-      const unitPriceMinor = toMinor(item.product.price);
+      const unitPriceMinor = toMinor(
+        target ? marketPrice(item.product, target) : item.product.price,
+      );
       const totalMinor = unitPriceMinor * item.quantity;
       if (!Number.isSafeInteger(totalMinor) || totalMinor > 2147483647) {
         throw new BadRequestException('Order amount is too large');
@@ -126,7 +132,8 @@ export class CheckoutService {
         currency,
       };
     });
-    const shippingMinor = this.shippingMinor(country, currency);
+    // International storefront prices include standard delivery.
+    const shippingMinor = target ? 0 : this.shippingMinor(country, currency);
     const totalMinor = subtotalMinor + shippingMinor;
     if (!Number.isSafeInteger(totalMinor) || totalMinor > 2147483647) {
       throw new BadRequestException('Order amount is too large');
@@ -134,12 +141,28 @@ export class CheckoutService {
     return { items, subtotalMinor, shippingMinor, totalMinor, currency };
   }
 
-  async quote(customer: Customer, country: string) {
+  private paymentReady() {
+    return (
+      this.isMockMode() ||
+      [
+        'WAYFORPAY_SECRET_KEY',
+        'WAYFORPAY_MERCHANT_ACCOUNT',
+        'WAYFORPAY_DOMAIN',
+        'WAYFORPAY_SERVICE_URL',
+        'WAYFORPAY_RETURN_URL',
+      ].every((key) => !!this.config.get<string>(key))
+    );
+  }
+
+  async quote(customer: Customer, country: string, market?: string) {
     this.owner(customer);
     if (!/^[A-Z]{2}$/.test(country))
       throw new BadRequestException('Invalid country');
     const cart = await this.activeCart(customer);
-    return this.calculate(cart, country);
+    return {
+      ...this.calculate(cart, country, market),
+      paymentAvailable: this.paymentReady(),
+    };
   }
 
   async create(
@@ -164,6 +187,8 @@ export class CheckoutService {
       },
     });
     if (existing) return this.checkoutResponse(existing);
+    if (dto.market !== undefined && !this.paymentReady())
+      throw new BadRequestException('Payment unavailable');
 
     try {
       const order = await this.prisma.$transaction(async (tx) => {
@@ -180,7 +205,11 @@ export class CheckoutService {
         });
         if (!lockedCart || lockedCart.items.length === 0)
           throw new BadRequestException('Cart is empty');
-        const amount = this.calculate(lockedCart, dto.shippingCountry);
+        const amount = this.calculate(
+          lockedCart,
+          dto.shippingCountry,
+          dto.market,
+        );
         const created = await tx.order.create({
           data: {
             userId: customer.userId,
@@ -361,7 +390,7 @@ export class CheckoutService {
       where: { reference: body.orderReference },
     });
     if (!attempt) throw new NotFoundException('Payment not found');
-    this.gateway.verify(body, attempt.amountMinor);
+    this.gateway.verify(body, attempt.amountMinor, attempt.currency);
     await this.applyPaymentStatus(
       attempt,
       body.transactionStatus,

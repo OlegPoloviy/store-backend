@@ -1,3 +1,4 @@
+import { marketPrices } from '../checkout/market';
 import {
   Injectable,
   NotFoundException,
@@ -102,7 +103,15 @@ export class CartService {
           include: {
             product: {
               include: {
-                images: true,
+                images: {
+                  orderBy: [
+                    { isMain: 'desc' },
+                    { position: 'asc' },
+                    { createdAt: 'asc' },
+                    { id: 'asc' },
+                  ],
+                },
+                category: true,
               },
             },
           },
@@ -127,7 +136,16 @@ export class CartService {
 
     const generalPrice = Number(total + shippingPrice);
 
-    return { ...cart, total, shippingPrice, generalPrice };
+    return {
+      ...cart,
+      items: cart.items.map((item) => ({
+        ...item,
+        product: { ...item.product, marketPrices: marketPrices(item.product) },
+      })),
+      total,
+      shippingPrice,
+      generalPrice,
+    };
   }
 
   async removeItem(

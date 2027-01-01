@@ -36,8 +36,9 @@ export class CheckoutController {
     @Req() req: any,
     @Headers('x-cart-token') cartToken: string,
     @Query('country') country: string,
+    @Query('market') market?: string,
   ) {
-    return this.checkout.quote(this.customer(req, cartToken), country);
+    return this.checkout.quote(this.customer(req, cartToken), country, market);
   }
 
   @UseGuards(OptionalJwtAuthGuard)

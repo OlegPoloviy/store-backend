@@ -1,9 +1,8 @@
 import { BadRequestException } from '@nestjs/common';
 import { Prisma } from 'generated/prisma';
 
-// Fixed retail conversion, NBU 2027-01-01, UAH per unit. No markup.
-// https://bank.gov.ua/NBUStatService/v1/statdirectory/exchange?date=20270101&json
-const rates = { UAH: '1', PLN: '10.814', USD: '45.363', EUR: '48.0397' };
+import { rates, type SourceCurrency } from './market-rates';
+
 const currencies = {
   en: 'USD',
   pl: 'PLN',
@@ -27,10 +26,12 @@ export function marketPrice(
 ) {
   if (!Object.prototype.hasOwnProperty.call(rates, product.currency))
     throw new BadRequestException('Unsupported source currency');
-  return new Prisma.Decimal(product.price)
-    .mul(rates[product.currency as keyof typeof rates])
-    .div(rates[target])
-    .toFixed(2, Prisma.Decimal.ROUND_HALF_UP);
+  const source = product.currency as SourceCurrency;
+  const amount = new Prisma.Decimal(product.price);
+  const converted =
+    source === target ? amount : amount.mul(rates[source][target]!);
+  // Round a single sale unit before multiplying by quantity, including native prices.
+  return converted.toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP).toFixed(2);
 }
 
 export function marketPrices(product: Priced) {

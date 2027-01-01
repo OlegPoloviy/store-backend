@@ -124,13 +124,13 @@ describe('CheckoutService callback', () => {
     );
     const customer = { userId: 'user', anonymousId: null };
     await expect(service.quote(customer, 'PL', 'pl')).resolves.toMatchObject({
-      totalMinor: 6195,
+      totalMinor: 6200,
       shippingMinor: 0,
       currency: 'PLN',
       paymentAvailable: false,
     });
     await expect(service.quote(customer, 'IT', 'it')).resolves.toMatchObject({
-      totalMinor: 1394,
+      totalMinor: 1300,
       currency: 'EUR',
     });
     await expect(service.quote(customer, 'PL', 'zz')).rejects.toThrow();
